@@ -1,0 +1,77 @@
+blueprint:
+  name: Low battery report
+  description: >
+    Sends one summary of all low batteries on chosen days.
+    A device that is offline because its battery is empty gives no level and is not listed:
+    use the offline devices report for that.
+    Use {{ low | join(', ') }} in your notification message.
+  domain: automation
+  author: izakbo
+  source_url: https://github.com/izakbo/home-alerts-blueprints/blob/main/blueprints/automation/home_alerts/low_batteries.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    at:
+      name: Time
+      default: "18:00:00"
+      selector:
+        time: {}
+    days:
+      name: Days
+      default: [mon, thu]
+      selector:
+        select:
+          multiple: true
+          options: [mon, tue, wed, thu, fri, sat, sun]
+    threshold:
+      name: Low level
+      default: 25
+      selector:
+        number:
+          min: 1
+          max: 90
+          unit_of_measurement: "%"
+    ignore:
+      name: Entities to ignore (phones, laptops...)
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+              device_class: battery
+            - domain: binary_sensor
+              device_class: battery
+    actions:
+      name: Notification actions
+      selector:
+        action: {}
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input at
+
+conditions:
+  - condition: time
+    weekday: !input days
+
+actions:
+  - variables:
+      threshold: !input threshold
+      ignore: !input ignore
+      low: >
+        {% set ns = namespace(l=[]) %}
+        {% for s in states.sensor if s.attributes.device_class == 'battery' and s.entity_id not in ignore
+           and is_number(s.state) and s.state | float <= threshold %}
+          {% set ns.l = ns.l + [s.name ~ ' ' ~ s.state ~ ' %'] %}
+        {% endfor %}
+        {% for s in states.binary_sensor if s.attributes.device_class == 'battery' and s.entity_id not in ignore
+           and s.state == 'on' %}
+          {% set ns.l = ns.l + [s.name] %}
+        {% endfor %}
+        {{ ns.l }}
+  - condition: template
+    value_template: "{{ low | count > 0 }}"
+  - sequence: !input actions

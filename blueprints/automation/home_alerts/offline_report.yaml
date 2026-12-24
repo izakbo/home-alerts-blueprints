@@ -1,0 +1,57 @@
+blueprint:
+  name: Offline devices report (no restart false alarms)
+  description: >
+    One daily summary of entities that have been unavailable for a while.
+    Entities that only blink during a restart are ignored.
+    A restart of Home Assistant resets the counter, so keep the time below shorter
+    than the time between your last restart and the report.
+    Use {{ offline | join(', ') }} in your notification message.
+  domain: automation
+  author: izakbo
+  source_url: https://github.com/izakbo/home-alerts-blueprints/blob/main/blueprints/automation/home_alerts/offline_report.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    at:
+      name: Time
+      default: "19:00:00"
+      selector:
+        time: {}
+    entities:
+      name: Entities to watch (pick one per device)
+      selector:
+        entity:
+          multiple: true
+    minutes:
+      name: Unavailable for at least
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 240
+          unit_of_measurement: min
+    actions:
+      name: Notification actions
+      selector:
+        action: {}
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input at
+
+actions:
+  - variables:
+      watched: !input entities
+      minutes: !input minutes
+      offline: >
+        {% set ns = namespace(l=[]) %}
+        {% for s in expand(watched) if s.state == 'unavailable'
+           and (now() - s.last_changed).total_seconds() >= minutes * 60 %}
+          {% set ns.l = ns.l + [s.name] %}
+        {% endfor %}
+        {{ ns.l }}
+  - condition: template
+    value_template: "{{ offline | count > 0 }}"
+  - sequence: !input actions
